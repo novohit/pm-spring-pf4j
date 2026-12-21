@@ -40,27 +40,23 @@ public class PmPluginClassLoader extends PluginClassLoader {
 
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-        // 1. Check if the class is already loaded
-        Class<?> loadedClass = findLoadedClass(name);
-        if (loadedClass != null) {
-            return loadedClass;
-        }
-        // 2. Prioritize loading from the main application (parent class loader)
-        try {
-            return parentClassLoader.loadClass(name);
-        } catch (ClassNotFoundException e) {
-            log.debug("Class {} not found in parent classloader, trying plugin", name);
-        }
-        // 3. Try loading from the plugin
-        try {
-            Class<?> pluginClass = super.loadClass(name, resolve);
-            if (pluginClass != null) {
-                return pluginClass;
+        synchronized (getClassLoadingLock(name)) {
+            try {
+                // PF4J 3.15 overrides only the single-argument overload. The JDK implementation
+                // handles parent-first delegation and then searches this plugin.
+                return super.loadClass(name, resolve);
+            } catch (ClassNotFoundException notFound) {
+                Class<?> dependencyClass = loadClassFromDependencies(name);
+                if (dependencyClass == null) {
+                    log.trace("Class {} not found in parent, plugin, or plugin dependencies", name);
+                    throw notFound;
+                }
+                if (resolve) {
+                    resolveClass(dependencyClass);
+                }
+                return dependencyClass;
             }
-        } catch (ClassNotFoundException e) {
-            log.error("Class {} not found in plugin, trying additional paths", name);
         }
-        throw new ClassNotFoundException("Class " + name + " not found in parent, plugin paths");
     }
 
     @Override
