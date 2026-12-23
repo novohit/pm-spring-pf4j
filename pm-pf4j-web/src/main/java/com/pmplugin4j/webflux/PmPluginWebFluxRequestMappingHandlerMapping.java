@@ -19,6 +19,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.reactive.result.method.RequestMappingInfo;
 import org.springframework.web.reactive.result.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.util.pattern.PathPattern;
@@ -40,6 +41,34 @@ public class PmPluginWebFluxRequestMappingHandlerMapping extends RequestMappingH
     /** pluginId → (HTTP method → path patterns) — only @PluginAuthenticated routes */
     private final Map<String, Map<String, Set<String>>> pluginAuthenticatedPaths = new LinkedHashMap<>();
 
+    public synchronized List<String> snapshotPluginsWithRoutes() {
+        return List.copyOf(pluginRequestMappingInfo.keySet());
+    }
+
+    public synchronized Map<RequestMappingInfo, HandlerMethod> snapshotPluginHandlers(String pluginId) {
+        List<RequestMappingInfo> routes = pluginRequestMappingInfo.get(pluginId);
+        return routes == null ? Map.of() : selectHandlers(routes, getHandlerMethods());
+    }
+
+    public synchronized Map<String, Map<RequestMappingInfo, HandlerMethod>> snapshotPluginHandlers() {
+        Map<RequestMappingInfo, HandlerMethod> handlers = getHandlerMethods();
+        Map<String, Map<RequestMappingInfo, HandlerMethod>> plugins = new LinkedHashMap<>();
+        pluginRequestMappingInfo.forEach((pluginId, routes) -> plugins.put(pluginId, selectHandlers(routes, handlers)));
+        return plugins;
+    }
+
+    private static Map<RequestMappingInfo, HandlerMethod> selectHandlers(List<RequestMappingInfo> routes,
+            Map<RequestMappingInfo, HandlerMethod> handlers) {
+        Map<RequestMappingInfo, HandlerMethod> selected = new LinkedHashMap<>();
+        for (RequestMappingInfo route : routes) {
+            HandlerMethod handler = handlers.get(route);
+            if (handler != null) {
+                selected.put(route, handler);
+            }
+        }
+        return selected;
+    }
+
     public MultiValueMap<String, RequestMappingInfo> getPluginRequestMappingInfo() {
         return pluginRequestMappingInfo;
     }
@@ -58,7 +87,7 @@ public class PmPluginWebFluxRequestMappingHandlerMapping extends RequestMappingH
     protected void detectHandlerMethods(Object handler) {
     }
 
-    public Set<Object> registerControllers(String pluginId, ApplicationContext pluginAppContext) {
+    public synchronized Set<Object> registerControllers(String pluginId, ApplicationContext pluginAppContext) {
         long startTime = System.currentTimeMillis();
         log.debug("Starting to register WebFlux controllers for plugin: {}", pluginId);
 
@@ -85,7 +114,7 @@ public class PmPluginWebFluxRequestMappingHandlerMapping extends RequestMappingH
         }
     }
 
-    public void registerHandlerMethods(String pluginId, Object handler) {
+    public synchronized void registerHandlerMethods(String pluginId, Object handler) {
         Class<?> handlerType = (handler instanceof String beanName ? obtainApplicationContext().getType(beanName)
                 : handler.getClass());
 
@@ -187,7 +216,7 @@ public class PmPluginWebFluxRequestMappingHandlerMapping extends RequestMappingH
         }).collect(Collectors.joining("\n\t", "\n\t" + formattedType + ":" + "\n\t", ""));
     }
 
-    public void unregisterHandlerMethods(String pluginId) {
+    public synchronized void unregisterHandlerMethods(String pluginId) {
         if (anonymousPathRegistrar != null) {
             anonymousPathRegistrar.unregister(pluginId);
         }

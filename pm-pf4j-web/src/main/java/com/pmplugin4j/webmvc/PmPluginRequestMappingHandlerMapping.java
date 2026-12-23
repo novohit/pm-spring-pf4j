@@ -24,6 +24,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -37,6 +38,34 @@ public class PmPluginRequestMappingHandlerMapping extends RequestMappingHandlerM
     private final Map<String, Map<String, Set<String>>> pluginPaths = new LinkedHashMap<>();
     private final Map<String, Map<String, Set<String>>> pluginAuthenticatedPaths = new LinkedHashMap<>();
     private PluginAnonymousPathRegistrar anonymousPathRegistrar;
+
+    public synchronized List<String> snapshotPluginsWithRoutes() {
+        return List.copyOf(pluginMappingInfo.keySet());
+    }
+
+    public synchronized Map<RequestMappingInfo, HandlerMethod> snapshotPluginHandlers(String pluginId) {
+        List<RequestMappingInfo> routes = pluginMappingInfo.get(pluginId);
+        return routes == null ? Map.of() : selectHandlers(routes, getHandlerMethods());
+    }
+
+    public synchronized Map<String, Map<RequestMappingInfo, HandlerMethod>> snapshotPluginHandlers() {
+        Map<RequestMappingInfo, HandlerMethod> handlers = getHandlerMethods();
+        Map<String, Map<RequestMappingInfo, HandlerMethod>> plugins = new LinkedHashMap<>();
+        pluginMappingInfo.forEach((pluginId, routes) -> plugins.put(pluginId, selectHandlers(routes, handlers)));
+        return plugins;
+    }
+
+    private static Map<RequestMappingInfo, HandlerMethod> selectHandlers(List<RequestMappingInfo> routes,
+            Map<RequestMappingInfo, HandlerMethod> handlers) {
+        Map<RequestMappingInfo, HandlerMethod> selected = new LinkedHashMap<>();
+        for (RequestMappingInfo route : routes) {
+            HandlerMethod handler = handlers.get(route);
+            if (handler != null) {
+                selected.put(route, handler);
+            }
+        }
+        return selected;
+    }
 
     public MultiValueMap<String, RequestMappingInfo> getPluginMappingInfo() {
         return pluginMappingInfo;
@@ -54,7 +83,7 @@ public class PmPluginRequestMappingHandlerMapping extends RequestMappingHandlerM
     protected void initHandlerMethods() {
     }
 
-    public Set<Object> registerControllers(String pluginId, ApplicationContext context) {
+    public synchronized Set<Object> registerControllers(String pluginId, ApplicationContext context) {
         long startTime = System.currentTimeMillis();
         Set<Object> controllers = getControllerBeans(context);
         List<String> controllerNames = controllers.stream()
@@ -139,7 +168,7 @@ public class PmPluginRequestMappingHandlerMapping extends RequestMappingHandlerM
         return beans;
     }
 
-    public void unregisterController(String pluginId) {
+    public synchronized void unregisterController(String pluginId) {
         if (anonymousPathRegistrar != null) {
             anonymousPathRegistrar.unregister(pluginId);
         }

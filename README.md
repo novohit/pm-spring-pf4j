@@ -53,6 +53,16 @@ See [Plugin Extensions](docs/plugin-extensions.md) for the three supported integ
 See [Plugin authentication](docs/plugin-authentication.md) for custom authentication providers and security filter
 extension slots.
 
+## Plugin API documentation
+
+With SpringDoc API documentation enabled, `GET /v3/api-docs/plugins/{pluginId}` generates a document from
+that plugin's registered controller routes.
+Swagger UI adds these documents to its selector alongside the host documentation.
+
+Set `springdoc.cache.disabled=true` if the aggregate SpringDoc document must reflect plugin changes.
+The per-plugin endpoint generates from current routes on each request. The host controls access to
+both documentation paths.
+
 ## Build
 
 ```bash
